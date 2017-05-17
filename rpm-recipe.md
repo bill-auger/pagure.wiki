@@ -111,7 +111,59 @@ TODO: these would be better as env vars
 # systemctl start  pagure_webhook
 # systemctl start  pagure_ev
 # systemctl reload httpd
-<!--
+```
+
+---
+
+## CONFIG TODO:
+```
+# real db     - multiple keys
+# redis       - multiple keys
+# eventsource - multiple keys # NFG
+# webhooks    - multiple keys # NFG
+# email       - multiple keys
+SHOW_PROJECTS_INDEX = ['repos', 'myrepos', 'myforks']
+ADMIN_GROUP = 'sysadmin-main' # None ???
+SSH_KEYS = {'RSA': {'fingerprint': '<foo>', 'pubkey': '<bar>'}}
+SESSION_COOKIE_SECURE = False # should always be set to True in production
+```
+
+## FEATURES TODO:
+```
+# BLACKLISTED_PROJECTS , ALLOWED_PREFIX , BLACKLISTED_GROUPS would be relevant for re-routing repos urls
+```
+
+## DB TODO:
+```
+# in /etc/pagure/alembic.ini edit:
+* sqlalchemy.url which is the URL used to connect to the database, likely the same URL as the one in pagure.cfg.
+* script_location which is the path to the versions folder containing all the alembic migration files.
+
+# Stamp the alembic revision if using PostgreSQL, MySQL or MariaDB in production.
+# You can save the current revision in the database using the following command:
+cd /etc/pagure
+alembic stamp $(alembic heads | awk '{ print $1 }')
+```
+
+## issues
+### currently python wsgi daemon segfaults (https://gist.github.com/bill-auger/27525a0db873cf99d6ea4905e2a078e3)
+###     but seems to be OK running in root shell
+```
+# systemctl stop httpd
+# httpd
+# httpd -X
+### debugging
+# PAGURE_WSGI_PID=`ps -cxo command,pid | awk '{ if ($1 ~ /^pagure-dbg$/ && $1 !~ /$grep/) print $NF }'`
+# [ ! -z $PAGURE_WSGI_PID ] && gdb -p $pid
+<in pagure.conf> WSGIPythonEggs directive for applications running in embedded mode, or the ‘python-eggs’ option to the WSGIDaemonProcess directive when using daemon mode.
+<in pagure.conf> ThreadStackSize 524288                      # embeedded mode
+<in pagure.conf> WSGIDaemonProcess example stack-size=524288 # daemon mode
+<in pagure.wsgi> import thread ... thread.stack_size(524288)
+<in any.py> import sys ... print >> sys.stderr, "application debug"
+```
+
+### redis/sse/webhooks not working
+```
 # systemctl status redis
 ● redis.service - Redis persistent key-value database
    Loaded: loaded (/usr/lib/systemd/system/redis.service; enabled; vendor preset: disabled)
@@ -174,58 +226,10 @@ Using configuration file `/etc/pagure/pagure.cfg`
 TimeoutError
 ^C2016-08-26 17:16:09,213 INFO [pagure-stream-server:227] End Connection
 2016-08-26 17:16:09,214 INFO [pagure-stream-server:230] End
--->
 ```
 
----
-
-## CONFIG TODO:
+### not sure what happened here:
 ```
-# real db     - multiple keys
-# redis       - multiple keys
-# eventsource - multiple keys # NFG
-# webhooks    - multiple keys # NFG
-# email       - multiple keys
-SHOW_PROJECTS_INDEX = ['repos', 'myrepos', 'myforks']
-ADMIN_GROUP = 'sysadmin-main' # None ???
-SSH_KEYS = {'RSA': {'fingerprint': '<foo>', 'pubkey': '<bar>'}}
-SESSION_COOKIE_SECURE = False # should always be set to True in production
-```
-
-## FEATURES TODO:
-```
-# BLACKLISTED_PROJECTS , ALLOWED_PREFIX , BLACKLISTED_GROUPS would be relevant for re-routing repos urls
-```
-
-## DB TODO:
-```
-# in /etc/pagure/alembic.ini edit:
-* sqlalchemy.url which is the URL used to connect to the database, likely the same URL as the one in pagure.cfg.
-* script_location which is the path to the versions folder containing all the alembic migration files.
-
-# Stamp the alembic revision if using PostgreSQL, MySQL or MariaDB in production.
-# You can save the current revision in the database using the following command:
-cd /etc/pagure
-alembic stamp $(alembic heads | awk '{ print $1 }')
-```
-
-## issues
-```
-### currently python wsgi daemon segfaults (https://gist.github.com/bill-auger/27525a0db873cf99d6ea4905e2a078e3)
-###     but seems to be OK running in root shell
-# systemctl stop httpd
-# httpd
-# httpd -X
-### debugging
-# PAGURE_WSGI_PID=`ps -cxo command,pid | awk '{ if ($1 ~ /^pagure-dbg$/ && $1 !~ /$grep/) print $NF }'`
-# [ ! -z $PAGURE_WSGI_PID ] && gdb -p $pid
-<in pagure.conf> WSGIPythonEggs directive for applications running in embedded mode, or the ‘python-eggs’ option to the WSGIDaemonProcess directive when using daemon mode.
-<in pagure.conf> ThreadStackSize 524288                      # embeedded mode
-<in pagure.conf> WSGIDaemonProcess example stack-size=524288 # daemon mode
-<in pagure.wsgi> import thread ... thread.stack_size(524288)
-<in any.py> import sys ... print >> sys.stderr, "application debug"
-
-## not sure what happened here:
 $ sudo chkconfig httpd on
 Note: Forwarding request to 'systemctl enable httpd.service'.
 Created symlink from /etc/systemd/system/multi-user.target.wants/httpd.service to /usr/lib/systemd/system/httpd.service.
