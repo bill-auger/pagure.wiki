@@ -2,32 +2,39 @@
 
 this recipe should be sufficient to setup a new fedora24 server or migrate existing data to a new machine
 * all persistent data is stored out of tree and out of /etc/ to ease upgrades and re-installs
+* TODO: all configuration files and custom templates are under version control in $GITOLITE_HOME_DIR
+* TODO: this is accomplished by judicious use of symlinks which pagure may or may not handle well
+        and not all the ones noted below are actually in place yet but this shows the current plan
 
 important files:
 ```
 $GITOLITE_HOME_DIR/
-  .gitolite.rc      - this is the gitolite config file
+  .gitolite.rc           - gitolite config file
   .gitolite/
     conf/
-      gitolite.conf - this is the file where pagure writes repo definitions and permissions
-    keydir/         - this is the directory where pagure writes user public keys
+      gitolite.conf      - file where pagure writes repo definitions and permissions
+    keydir/              - directory where pagure writes user public keys
   .ssh/
-    authorized_keys - this is the file where gitolite actually looks for user public keys
-  pagure.conf       - this is the apache config file defining VHosts for the pagure and pagure-docs servers
-  pagure.wsgi       - this is the python wsgi config file for the pagure server
-  pagure-docs.wsgi  - this is the python wsgi config file for the pagure-docs server
-  pagure.cfg        - this is the main pagure app config file
-  releases/         - this is the directory where pagure writes user uploaded tarballs
-  repositories/     - this is the directory where gitolite writes git repositories
-* gitolite.conf , authorized_keys , keydir/ , releases/ , and repositories/ should normally not be modified manually
+    authorized_keys      - file where gitolite writes and ssh reads user public keys
+  pagure.cfg             - main pagure app config file
+  pagure.conf            - apache config file defining VHosts for the pagure and pagure-docs servers
+  pagure.wsgi            - python wsgi config file for the pagure server
+  pagure-docs.wsgi       - python wsgi config file for the pagure-docs server
+  pagure_ev.service      - systemd service config file for the SSE events server
+  pagure_webhook.service - systemd service config file for the webhooks server
+  releases/              - directory where pagure writes user-uploaded static files
+  repositories/          - directory where gitolite writes git repositories
+  static/                - pagure static assets shadow directory
+  templates/             - pagure HTML templates shadow directory
+* gitolite.conf , authorized_keys , keydir/ , and repositories/ should normally not be modified manually
 * gitolite.conf , authorized_keys , keydir/ , and repositories/ are at canonical locations and must not be moved
 ```
 
 the standard config chain / startup routine is as follows:
 * apache starts on OS init and defines two VHosts per /etc/httpd/conf.d/pagure.conf
-* /etc/httpd/conf.d/pagure.conf references /usr/share/pagure/pagure.wsgi which forks to python
-* /usr/share/pagure/pagure.wsgi references $GITOLITE_HOME_DIR/pagure.cfg which configures and loads pagure
-* $GITOLITE_HOME_DIR/pagure.cfg references the gitolite config files such as gitolite.conf and keydir/
+* /etc/httpd/conf.d/pagure.conf references /usr/share/pagure/pagure.wsgi and forks to python
+* /usr/share/pagure/pagure.wsgi references $GITOLITE_HOME_DIR/pagure.cfg and loads pagure
+* $GITOLITE_HOME_DIR/pagure.cfg references the remaining config files in $GITOLITE_HOME_DIR
 
 ---
 
@@ -41,13 +48,13 @@ $ sudo su
 # echo "GITOLITE_USER=gitolite3"                     >> /etc/environment
 # echo "GITOLITE_HOME_DIR=/var/lib/gitolite3"        >> /etc/environment
 # echo "PAGURE_DATA_DIR=/var/lib/gitolite3"          >> /etc/environment # (e.g. /mnt/pagure-data)
+# echo "PAGURE_CONFIG=$GITOLITE_HOME_DIR/pagure.cfg" >> /etc/environment
 # echo "PAGURE_APP_DOMAIN=notabug.org"               >> /etc/environment
 # echo "PAGURE_EMAIL_DOMAIN=notabug.org"             >> /etc/environment
 # echo "PAGURE_EMAIL_SALT=someverylargehexstring"    >> /etc/environment # (e.g. `rake secret`)
 # echo "PAGURE_SMTP_USER=your-mail-server-user"      >> /etc/environment
 # echo "PAGURE_SMTP_PASS=your-mail-server-pass"      >> /etc/environment
 # echo "PAGURE_SECRET=someotherverylargehexstring"   >> /etc/environment # (e.g. `rake secret`)
-# echo "PAGURE_CONFIG=$GITOLITE_HOME_DIR/pagure.cfg" >> /etc/environment
 # exit
 $ sudo su
 ```
@@ -56,11 +63,11 @@ $ sudo su
 ```
 # dnf install pagure pagure-milters pagure-ev pagure-webhook mod_ssl redis
 # su -c 'gitolite setup -a dummy' $GITOLITE_USER
-# if (( IS_FIRST_TIME_INSTALL )) ### first time pagure install
+# if (( ### first time pagure install ### ))
 > then mkdir -p $PAGURE_DATA_DIR/repositories/{docs,forks,tickets,requests,remotes}
 >      mkdir -p $PAGURE_DATA_DIR/releases
 >      mkdir -p $GITOLITE_HOME_DIR/.gitolite/keydir
-> else                           ### migrating existing pagure data to a new machine
+> else ### migrating existing pagure data to a new machine ###
 >      mkdir -p $GITOLITE_HOME_DIR/.gitolite
 >      cp    -r $ORIG_GITOLITE_HOME_DIR/.gitolite/keydir/            $GITOLITE_HOME_DIR/.gitolite/keydir/
 >      cp       $ORIG_GITOLITE_HOME_DIR/.gitolite/conf/gitolite.conf $GITOLITE_HOME_DIR/.gitolite/conf/gitolite.conf
@@ -69,26 +76,26 @@ $ sudo su
 >      cp    -r $ORIG_PAGURE_DATA_DIR/repositories/                  $PAGURE_DATA_DIR/repositories/
 >      cp    -r $ORIG_PAGURE_DATA_DIR/releases/                      $PAGURE_DATA_DIR/releases/
 > fi
-# rm           /etc/pagure/pagure.cfg
 # rm           /etc/httpd/conf.d/pagure.conf
-# rm           /usr/share/pagure/pagure.wsgi
-# rm           /usr/share/pagure/docs_pagure.wsgi
+# rm           /etc/pagure/pagure.cfg             # TODO: may not be necessary (see below)
+# rm           /usr/share/pagure/pagure.wsgi      # TODO: may not be necessary (see below)
+# rm           /usr/share/pagure/docs_pagure.wsgi # TODO: may not be necessary (see below)
 # rm      -rf  $GITOLITE_HOME_DIR/repositories
-# ln      -s   $GITOLITE_HOME_DIR/pagure.cfg       /etc/pagure/pagure.cfg        # TODO: custom
-# ln      -s   $GITOLITE_HOME_DIR/pagure.conf      /etc/httpd/conf.d/pagure.conf # TODO: custom
-# ln      -s   $GITOLITE_HOME_DIR/pagure.wsgi      /usr/share/pagure/pagure.wsgi
-# ln      -s   $GITOLITE_HOME_DIR/pagure-docs.wsgi /usr/share/pagure/docs_pagure.wsgi
-# ln      -s   $PAGURE_DATA_DIR/releases           /var/www/releases # TODO: maybe just refer to $GITOLITE_HOME_DIR/releases in apache conf
+# ln      -s   $GITOLITE_HOME_DIR/pagure.conf      /etc/httpd/conf.d/pagure.conf      # TODO: custom
+# ln      -s   $GITOLITE_HOME_DIR/pagure.cfg       /etc/pagure/pagure.cfg             # TODO: may not be necessary if PAGURE_CONFIG is in /etc/environment
+# ln      -s   $GITOLITE_HOME_DIR/pagure.wsgi      /usr/share/pagure/pagure.wsgi      # TODO: maybe just declare this in apache conf
+# ln      -s   $GITOLITE_HOME_DIR/pagure-docs.wsgi /usr/share/pagure/docs_pagure.wsgi # TODO: maybe just declare this in apache conf
+# ln      -s   $PAGURE_DATA_DIR/releases           /var/www/releases                  # TODO: maybe just declare this in apache conf
 # ln      -s   $PAGURE_DATA_DIR/repositories       $GITOLITE_HOME_DIR/repositories
 # chown   -R   $GITOLITE_USER:$GITOLITE_USER       $GITOLITE_HOME_DIR
 # setfacl -Rdm user:apache:rx                      $GITOLITE_HOME_DIR
 ```
 
-## configure
+## configure (TODO: these would be better as env vars)
 * NOTE: in pagure.conf            - WSGIDaemonProcess must refer to the $GITOLITE_USER as above
 * NOTE: in pagure_webhook.service - User and Group    must refer to the $GITOLITE_USER as above
 * NOTE: in pagure_ev.service      - User and Group    must refer to the $GITOLITE_USER as above
-TODO: these would be better as env vars
+
 
 ## prepare the database
 ```
@@ -114,25 +121,23 @@ TODO: these would be better as env vars
 
 ---
 
-## CONFIG TODO:
-```
-# real db     - multiple keys
-# redis       - multiple keys
-# eventsource - multiple keys # NFG
-# webhooks    - multiple keys # NFG
-# email       - multiple keys
-SHOW_PROJECTS_INDEX = ['repos', 'myrepos', 'myforks']
-ADMIN_GROUP = 'sysadmin-main' # None ???
-SSH_KEYS = {'RSA': {'fingerprint': '<foo>', 'pubkey': '<bar>'}}
-SESSION_COOKIE_SECURE = False # should always be set to True in production
-```
+## TODO:
+### Config ###
+* `SHOW_PROJECTS_INDEX = ['repos', 'myrepos', 'myforks']`
+* `ADMIN_GROUP = 'sysadmin-main'` # what should this be? if None user gets 500 error (fixed)
+* `SSH_KEYS = {'RSA': {'fingerprint': '<foo>', 'pubkey': '<bar>'}}`
+* `SESSION_COOKIE_SECURE = False` # should always be set to True in production
 
-## FEATURES TODO:
-```
-# BLACKLISTED_PROJECTS , ALLOWED_PREFIX , BLACKLISTED_GROUPS would be relevant for re-routing repos urls
-```
+### Features ###
+* redis            # working
+* eventsource      # NFG [issue #10](https://notabug.org/NotABug.org/notabug/issues/10)
+* webhooks         # working [issue #11](https://notabug.org/NotABug.org/notabug/issues/11)
+* email            # TODO: [issue #7](https://notabug.org/NotABug.org/notabug/issues/7)
+* docs             # TODO: [issue #3](https://notabug.org/NotABug.org/notabug/issues/3)
+* adapt db         # TODO: [issue #16](https://notabug.org/NotABug.org/notabug/issues/16)
+* namespaced repos # [issue #3](https://notabug.org/NotABug.org/notabug/issues/3) - BLACKLISTED_PROJECTS , ALLOWED_PREFIX , BLACKLISTED_GROUPS would be relevant for this
 
-## DB TODO:
+### DB ###
 * in /etc/pagure/alembic.ini edit:
   => sqlalchemy.url which is the URL used to connect to the database, likely the same URL as the one in pagure.cfg.
   => script_location which is the path to the versions folder containing all the alembic migration files.
@@ -140,13 +145,13 @@ SESSION_COOKIE_SECURE = False # should always be set to True in production
 * Stamp the alembic revision if using PostgreSQL, MySQL or MariaDB in production.
 ```
 # You can save the current revision in the database using the following command:
-cd /etc/pagure
-alembic stamp $(alembic heads | awk '{ print $1 }')
+# cd /etc/pagure
+# alembic stamp $(alembic heads | awk '{ print $1 }')
 ```
 
+
 ## issues
-### currently python wsgi daemon segfaults (https://gist.github.com/bill-auger/27525a0db873cf99d6ea4905e2a078e3)
-###     but seems to be OK running in root shell
+### currently python wsgi daemon segfaults but runs OK in root shell - ([issue #22](https://notabug.org/NotABug.org/notabug/issues/22))
 ```
 # systemctl stop httpd
 # httpd
@@ -161,7 +166,9 @@ alembic stamp $(alembic heads | awk '{ print $1 }')
 <in any.py> import sys ... print >> sys.stderr, "application debug"
 ```
 
-### redis/sse/webhooks not working
+### PAGURE_ADMIN_USERS are not admins - ([issue #23](https://notabug.org/NotABug.org/notabug/issues/23))
+
+### SSE not working - ([issue #10](https://notabug.org/NotABug.org/notabug/issues/10))
 ```
 # systemctl status redis
 ● redis.service - Redis persistent key-value database
@@ -227,24 +234,20 @@ TimeoutError
 2016-08-26 17:16:09,214 INFO [pagure-stream-server:230] End
 ```
 
-### not sure what happened here:
-```
-$ sudo chkconfig httpd on
-Note: Forwarding request to 'systemctl enable httpd.service'.
-Created symlink from /etc/systemd/system/multi-user.target.wants/httpd.service to /usr/lib/systemd/system/httpd.service.
-```
 
 ## useful commands:
 ```
-# systemctl status httpd.service # <-- dump log
-# chkconfig httpd on # shows if server starts on init
-$ curl --insecure https://localhost  # <-- check server
-$ wget --no-check-certificate localhost # <-- check server
-# firewall-cmd --state # <-- firewall status
+# systemctl status httpd.service | tail -n 12          # <-- dump main server log
+# chkconfig httpd on                                   # shows if server starts on init
+# journalctl -lu pagure_ev | tail -n 12                # <-- dump events server log
+$ curl --insecure https://localhost                    # <-- check main server
+$ wget --no-check-certificate localhost                # <-- check main server
+$ curl -I http://188.0.236.137:8080/my-project/issue/2 # <-- check events server
+# firewall-cmd --state                                 # <-- firewall status
 # firewall-cmd --list-all-sones | grep (active)
-# firewall-cmd --zone=FedoraServer --list-all $ FedoraServer is from grep (active) above
-# firewall-cmd --zone=FedoraServer --add-service=http # temporary
-# firewall-cmd --permanent --zone=FedoraServer --add-service=http
+# firewall-cmd --zone=FedoraServer --list-all # 'FedoraServer' is from `grep (active)` above
+# firewall-cmd --zone=FedoraServer --add-service=http             # temporary rule
+# firewall-cmd --permanent --zone=FedoraServer --add-service=http # permanent rule
 # firewall-cmd --zone=FedoraServer --list-services
 # $GITOLITE_HOME_DIR/stats  # list N ssh keys and repos managed by gitolite
 # $GITOLITE_HOME_DIR/relaod # forcefully reload gitolite auth and rules
@@ -252,7 +255,7 @@ $ wget --no-check-certificate localhost # <-- check server
 
 ---
 
-## base packages
+## base packages installed
 ```
 # dnf install pagure
 Installed:
@@ -426,7 +429,7 @@ Installed:
   jemalloc.x86_64 4.1.0-1.fc24                         redis.x86_64 3.0.6-3.fc24
 ```
 
-### optional debugging symbols for apache
+### optional debugging symbols for apache installed
 ```
 # dnf debuginfo-install httpd-2.4.23-4.fc24.x86_64
 Installed:
@@ -501,7 +504,7 @@ Installed:
   python-pygit2-debuginfo.x86_64 0.24.1-1.fc24
 ```
 
-# optional package installed (not necessary for pagure)
+# optional packages installed (not necessary for pagure)
 ```
 # dnf install sqlite
 Installed:
@@ -515,4 +518,8 @@ Installed:
   rubygem-io-console.x86_64 0.4.5-56.fc24           rubygem-json.x86_64 1.8.3-103.fc24
   rubygem-psych.x86_64 2.0.17-56.fc24               rubygem-rdoc.noarch 4.2.2-2.fc24
   rubygems.noarch 2.5.1-56.fc24                     rubypick.noarch 1.1.1-5.fc24
+
+# dnf install elinks
+Installed:
+  elinks.x86_64 0.12-0.48.pre6.fc24     gpm-libs.x86_64 1.20.7-9.fc24     js.x86_64 1:1.8.5-25.fc24
 ```
