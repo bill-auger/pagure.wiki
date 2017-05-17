@@ -5,7 +5,7 @@ this recipe should be sufficient to setup a new fedora24 server or migrate exist
 
 important files:
 ```
-$GITOLITE_HOME/
+$GITOLITE_HOME_DIR/
   .gitolite.rc      - this is the gitolite config file
   .gitolite/
     conf/
@@ -26,74 +26,73 @@ $GITOLITE_HOME/
 the standard config chain / startup routine is as follows:
 * apache starts on OS init and defines two VHosts per /etc/httpd/conf.d/pagure.conf
 * /etc/httpd/conf.d/pagure.conf references /usr/share/pagure/pagure.wsgi which forks to python
-* /usr/share/pagure/pagure.wsgi references $GITOLITE_HOME/pagure.cfg which configures and loads pagure
-* $GITOLITE_HOME/pagure.cfg references the gitolite config files such as gitolite.conf and keydir/
+* /usr/share/pagure/pagure.wsgi references $GITOLITE_HOME_DIR/pagure.cfg which configures and loads pagure
+* $GITOLITE_HOME_DIR/pagure.cfg references the gitolite config files such as gitolite.conf and keydir/
 
 ---
 
-## set some convenience vars
+## set some environment vars
 * NOTE: the RPM package install creates a default user named gitolite3 with home at /var/lib/gitolite3
         $GITOLITE_USER below most simply is the user created by the RPM package but it can be any other user
-        $GITOLITE_HOME below must match the user home as defined in /etc/passwd for $GITOLITE_USER
-        $PAGURE_DATA below should be some large disk for storing repositories and tarballs
+        $GITOLITE_HOME_DIR below must match the user home as defined in /etc/passwd for $GITOLITE_USER
+        $PAGURE_DATA_DIR below should be some large disk for storing repositories and tarballs
 ```
 $ sudo su
-# export IS_FIRST_TIME_INSTALL=1
-# if (( IS_FIRST_TIME_INSTALL )) ### first time install
-> then GITOLITE_USER='the-gitolite-user'          # (e.g. 'git' or 'gitolite3')
->      GITOLITE_HOME=/path/to/gitolite/user/home/ # (e.g. '/var/lib/gitolite3') # per /etc/passwd
->      PAGURE_DATA=/path/to/large/disk            # (e.g. '/mnt/pagure-data')
->      echo "GITOLITE_USER=$GITOLITE_USER" >> /etc/environment
->      echo "GITOLITE_HOME=$GITOLITE_HOME" >> /etc/environment
->      echo "PAGURE_DATA=$PAGURE_DATA"     >> /etc/environment
-> fi
+# echo "GITOLITE_USER=gitolite3"                     >> /etc/environment
+# echo "GITOLITE_HOME_DIR=/var/lib/gitolite3"        >> /etc/environment
+# echo "PAGURE_DATA_DIR=/var/lib/gitolite3"          >> /etc/environment # (e.g. /mnt/pagure-data)
+# echo "PAGURE_APP_DOMAIN=notabug.org"               >> /etc/environment
+# echo "PAGURE_EMAIL_DOMAIN=notabug.org"             >> /etc/environment
+# echo "PAGURE_EMAIL_SALT=someverylargehexstring"    >> /etc/environment # (e.g. `rake secret`)
+# echo "PAGURE_SMTP_USER=your-mail-server-user"      >> /etc/environment
+# echo "PAGURE_SMTP_PASS=your-mail-server-pass"      >> /etc/environment
+# echo "PAGURE_SECRET=someotherverylargehexstring"   >> /etc/environment # (e.g. `rake secret`)
+# echo "PAGURE_CONFIG=$GITOLITE_HOME_DIR/pagure.cfg" >> /etc/environment
+# exit
+$ sudo su
 ```
 
 ## prepare the system
 ```
-# dnf install pagure pagure-milters pagure-ev pagure-webhook mod_ssl
+# dnf install pagure pagure-milters pagure-ev pagure-webhook mod_ssl redis
 # su -c 'gitolite setup -a dummy' $GITOLITE_USER
-# if (( IS_FIRST_TIME_INSTALL )) ### first time install
-> then mkdir -p $PAGURE_DATA/repositories/{docs,forks,tickets,requests,remotes}
->      mkdir -p $PAGURE_DATA/releases
->      mkdir -p $GITOLITE_HOME/.gitolite/keydir
-> else                           ### preserving existing data or migrating to new system
->      mkdir -p $GITOLITE_HOME/.gitolite
->      cp    -r $ORIG_GITOLITE_HOME/.gitolite/keydir/            $GITOLITE_HOME/.gitolite/keydir/
->      cp       $ORIG_GITOLITE_HOME/.gitolite/conf/gitolite.conf $GITOLITE_HOME/.gitolite/conf/gitolite.conf
->      cp    -r $ORIG_GITOLITE_HOME/.gitolite.rc                 $GITOLITE_HOME/.gitolite.rc
->      cp    -r $ORIG_GITOLITE_HOME/pagure.cfg                   $GITOLITE_HOME/pagure.cfg
->      cp    -r $ORIG_PAGURE_DATA/repositories/                  $PAGURE_DATA/repositories/
->      cp    -r $ORIG_PAGURE_DATA/releases/                      $PAGURE_DATA/releases/
+# if (( IS_FIRST_TIME_INSTALL )) ### first time pagure install
+> then mkdir -p $PAGURE_DATA_DIR/repositories/{docs,forks,tickets,requests,remotes}
+>      mkdir -p $PAGURE_DATA_DIR/releases
+>      mkdir -p $GITOLITE_HOME_DIR/.gitolite/keydir
+> else                           ### migrating existing pagure data to a new machine
+>      mkdir -p $GITOLITE_HOME_DIR/.gitolite
+>      cp    -r $ORIG_GITOLITE_HOME_DIR/.gitolite/keydir/            $GITOLITE_HOME_DIR/.gitolite/keydir/
+>      cp       $ORIG_GITOLITE_HOME_DIR/.gitolite/conf/gitolite.conf $GITOLITE_HOME_DIR/.gitolite/conf/gitolite.conf
+>      cp    -r $ORIG_GITOLITE_HOME_DIR/.gitolite.rc                 $GITOLITE_HOME_DIR/.gitolite.rc
+>      cp    -r $ORIG_GITOLITE_HOME_DIR/pagure.cfg                   $GITOLITE_HOME_DIR/pagure.cfg
+>      cp    -r $ORIG_PAGURE_DATA_DIR/repositories/                  $PAGURE_DATA_DIR/repositories/
+>      cp    -r $ORIG_PAGURE_DATA_DIR/releases/                      $PAGURE_DATA_DIR/releases/
 > fi
 # rm           /etc/pagure/pagure.cfg
 # rm           /etc/httpd/conf.d/pagure.conf
 # rm           /usr/share/pagure/pagure.wsgi
 # rm           /usr/share/pagure/docs_pagure.wsgi
-# rm      -rf  $GITOLITE_HOME/repositories
-# ln      -s   $GITOLITE_HOME/pagure.cfg       /etc/pagure/pagure.cfg        # TODO: custom
-# ln      -s   $GITOLITE_HOME/pagure.conf      /etc/httpd/conf.d/pagure.conf # TODO: custom
-# ln      -s   $GITOLITE_HOME/pagure.wsgi      /usr/share/pagure/pagure.wsgi
-# ln      -s   $GITOLITE_HOME/pagure-docs.wsgi /usr/share/pagure/docs_pagure.wsgi
-# ln      -s   $PAGURE_DATA/releases           /var/www/releases # TODO: maybe just refer to $GITOLITE_HOME/releases in apache conf
-# ln      -s   $PAGURE_DATA/repositories       $GITOLITE_HOME/repositories
-# chown   -R   $GITOLITE_USER:$GITOLITE_USER   $GITOLITE_HOME
-# setfacl -Rdm user:apache:rx                  $GITOLITE_HOME
+# rm      -rf  $GITOLITE_HOME_DIR/repositories
+# ln      -s   $GITOLITE_HOME_DIR/pagure.cfg       /etc/pagure/pagure.cfg        # TODO: custom
+# ln      -s   $GITOLITE_HOME_DIR/pagure.conf      /etc/httpd/conf.d/pagure.conf # TODO: custom
+# ln      -s   $GITOLITE_HOME_DIR/pagure.wsgi      /usr/share/pagure/pagure.wsgi
+# ln      -s   $GITOLITE_HOME_DIR/pagure-docs.wsgi /usr/share/pagure/docs_pagure.wsgi
+# ln      -s   $PAGURE_DATA_DIR/releases           /var/www/releases # TODO: maybe just refer to $GITOLITE_HOME_DIR/releases in apache conf
+# ln      -s   $PAGURE_DATA_DIR/repositories       $GITOLITE_HOME_DIR/repositories
+# chown   -R   $GITOLITE_USER:$GITOLITE_USER       $GITOLITE_HOME_DIR
+# setfacl -Rdm user:apache:rx                      $GITOLITE_HOME_DIR
 ```
 
 ## configure
 * NOTE: in pagure.conf            - WSGIDaemonProcess must refer to the $GITOLITE_USER as above
 * NOTE: in pagure_webhook.service - User and Group    must refer to the $GITOLITE_USER as above
 * NOTE: in pagure_ev.service      - User and Group    must refer to the $GITOLITE_USER as above
-* NOTE: in pagure.cfg             - GITOLITE_USER     must refer to the $GITOLITE_USER as above
-* NOTE: in pagure.cfg             - GITOLITE_HOME     must refer to the $GITOLITE_HOME as above
-* NOTE: in pagure.cfg             - PAGURE_DATA       must refer to the $PAGURE_DATA as above
-* NOTE: in pagure.cfg             - edit APP_DOMAIN as necessary
 TODO: these would be better as env vars
 
 ## prepare the database
 ```
-# su -c 'PAGURE_CONFIG=/etc/pagure/pagure.cfg python /usr/share/pagure/pagure_createdb.py' $GITOLITE_USER
+# su -c 'python /usr/share/pagure/pagure_createdb.py' $GITOLITE_USER
 ```
 
 ## CURRENT:
@@ -101,8 +100,8 @@ TODO: these would be better as env vars
 ```
 # rm /usr/lib/systemd/system/pagure_webhook.service
 # rm /usr/lib/systemd/system/pagure_ev.service
-# ln -s $GITOLITE_HOME/pagure_webhook.service /usr/lib/systemd/system/pagure_webhook.service
-# ln -s $GITOLITE_HOME/pagure_ev.service      /usr/lib/systemd/system/pagure_ev.service
+# ln -s $GITOLITE_HOME_DIR/pagure_webhook.service /usr/lib/systemd/system/pagure_webhook.service
+# ln -s $GITOLITE_HOME_DIR/pagure_ev.service      /usr/lib/systemd/system/pagure_ev.service
 # systemctl daemon-reload
 # systemctl enable redis
 # systemctl enable pagure_webhook
@@ -134,12 +133,12 @@ SESSION_COOKIE_SECURE = False # should always be set to True in production
 ```
 
 ## DB TODO:
-```
-# in /etc/pagure/alembic.ini edit:
-* sqlalchemy.url which is the URL used to connect to the database, likely the same URL as the one in pagure.cfg.
-* script_location which is the path to the versions folder containing all the alembic migration files.
+* in /etc/pagure/alembic.ini edit:
+  => sqlalchemy.url which is the URL used to connect to the database, likely the same URL as the one in pagure.cfg.
+  => script_location which is the path to the versions folder containing all the alembic migration files.
 
-# Stamp the alembic revision if using PostgreSQL, MySQL or MariaDB in production.
+* Stamp the alembic revision if using PostgreSQL, MySQL or MariaDB in production.
+```
 # You can save the current revision in the database using the following command:
 cd /etc/pagure
 alembic stamp $(alembic heads | awk '{ print $1 }')
@@ -247,8 +246,8 @@ $ wget --no-check-certificate localhost # <-- check server
 # firewall-cmd --zone=FedoraServer --add-service=http # temporary
 # firewall-cmd --permanent --zone=FedoraServer --add-service=http
 # firewall-cmd --zone=FedoraServer --list-services
-# $GITOLITE_HOME/stats  # list N ssh keys and repos managed by gitolite
-# $GITOLITE_HOME/relaod # forcefully reload gitolite auth and rules
+# $GITOLITE_HOME_DIR/stats  # list N ssh keys and repos managed by gitolite
+# $GITOLITE_HOME_DIR/relaod # forcefully reload gitolite auth and rules
 ```
 
 ---
